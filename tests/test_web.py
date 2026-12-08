@@ -84,6 +84,92 @@ def test_status_button_moves_the_task_forward(client):
     assert client.get(f"/v1/tasks/{task_id}").json()["status"] == "doing"
 
 
+def block(client, task_id):
+    client.patch(f"/v1/tasks/{task_id}", json={"status": "blocked"})
+
+
+def test_t01_ac_1_blocked_task_is_red_on_the_board_list(client):
+    add(client, "Stuck")
+    block(client, first_task_id(client))
+
+    page = client.get("/").text
+
+    assert '<li class="blocked">' in page
+    assert "status-blocked" in page
+    assert "Blocked</span>" in page
+
+
+def test_t01_ac_2_blocked_task_is_red_on_its_task_page(client):
+    add(client, "Stuck")
+    task_id = first_task_id(client)
+    block(client, task_id)
+
+    page = client.get(f"/tasks/{task_id}").text
+
+    assert "status-blocked" in page
+    assert 'class="card task-blocked"' in page
+
+
+def test_t01_ac_3_task_that_is_not_blocked_keeps_its_look(client):
+    add(client, "Fine")
+    task_id = first_task_id(client)
+
+    board = client.get("/").text
+    page = client.get(f"/tasks/{task_id}").text
+
+    assert '<li class="todo">' in board
+    assert "status-blocked" not in board.split("</style>")[1]
+    assert "status-blocked" not in page.split("</style>")[1]
+    assert "task-blocked" not in page.split("</style>")[1]
+    assert "Start</button>" in page
+
+
+def test_t01_ac_4_task_page_offers_mark_blocked_and_unblock(client):
+    add(client, "Toggle")
+    task_id = first_task_id(client)
+
+    page = client.get(f"/tasks/{task_id}").text
+    assert "Mark blocked</button>" in page
+    assert 'name="status" value="blocked"' in page
+    assert "Unblock</button>" not in page
+
+    client.post(f"/tasks/{task_id}/status", content="status=blocked", headers=FORM)
+    assert client.get(f"/v1/tasks/{task_id}").json()["status"] == "blocked"
+
+    page = client.get(f"/tasks/{task_id}").text
+    assert "Unblock</button>" in page
+    assert "Mark blocked</button>" not in page
+
+    client.post(f"/tasks/{task_id}/status", content="status=todo", headers=FORM)
+    assert client.get(f"/v1/tasks/{task_id}").json()["status"] == "todo"
+
+
+def test_t01_ac_5_board_has_a_filter_link_for_blocked(client):
+    add(client, "Stuck")
+    block(client, first_task_id(client))
+    add(client, "Free")
+
+    page = client.get("/").text
+    filtered = client.get("/", params={"status": "blocked"}).text
+
+    assert '<a href="/?status=blocked" class="">Blocked</a>' in page
+    assert "Stuck" in filtered
+    assert "Free" not in filtered
+
+
+def test_t01_ac_6_blocked_values_are_escaped_and_no_javascript(client):
+    add(client, "%3Cscript%3Ex%3C%2Fscript%3E")
+    task_id = first_task_id(client)
+    block(client, task_id)
+
+    board = client.get("/").text
+    page = client.get(f"/tasks/{task_id}").text
+
+    for html in (board, page):
+        assert "<script" not in html
+        assert "&lt;script&gt;" in html
+
+
 def test_delete_button_removes_the_task(client):
     add(client, "Temporary")
     task_id = first_task_id(client)

@@ -76,6 +76,46 @@ def test_update_task_with_unknown_status_is_invalid(client):
     assert response.status_code == 400
 
 
+def test_t00_ac_1_create_task_as_blocked_answers_blocked(client):
+    task = create(client, status="blocked")
+
+    assert task["status"] == "blocked"
+
+
+def test_t00_ac_2_update_task_to_blocked_and_back_to_todo(client):
+    task = create(client)
+
+    blocked = client.patch(f"/v1/tasks/{task['id']}", json={"status": "blocked"})
+    back = client.patch(f"/v1/tasks/{task['id']}", json={"status": "todo"})
+
+    assert blocked.status_code == 200
+    assert blocked.json()["status"] == "blocked"
+    assert back.json()["status"] == "todo"
+
+
+def test_t00_ac_3_unknown_status_is_refused_as_before(client):
+    response = client.post("/v1/tasks", json={"title": "X", "status": "later"})
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_request"
+
+
+def test_t00_ac_4_list_filtered_by_blocked_returns_only_blocked(client):
+    create(client, title="Open")
+    create(client, title="Stuck", status="blocked")
+    create(client, title="Finished", status="done")
+
+    page = client.get("/v1/tasks", params={"status": "blocked"}).json()
+
+    assert [task["title"] for task in page["items"]] == ["Stuck"]
+    assert page["total"] == 1
+
+
+def test_t00_ac_5_other_statuses_are_unchanged(client):
+    for status in ["todo", "doing", "done"]:
+        assert create(client, status=status)["status"] == status
+
+
 def test_delete_task_removes_it(client):
     task = create(client)
 

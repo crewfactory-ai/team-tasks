@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-TaskStatus = Literal["todo", "doing", "done"]
+TaskStatus = Literal["todo", "doing", "done", "blocked"]
 
 
 class TaskIn(BaseModel):

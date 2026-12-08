@@ -17,9 +17,24 @@ from app.schemas import TaskIn, TaskUpdate
 
 router = APIRouter(include_in_schema=False)
 TEMPLATES = Path(__file__).parent / "templates"
-STATUS_LABELS = {"todo": "To do", "doing": "In progress", "done": "Done"}
-NEXT_STATUS = {"todo": "doing", "doing": "done", "done": "todo"}
-NEXT_LABELS = {"todo": "Start", "doing": "Mark done", "done": "Reopen"}
+STATUS_LABELS = {
+    "todo": "To do",
+    "doing": "In progress",
+    "done": "Done",
+    "blocked": "Blocked",
+}
+NEXT_STATUS = {"todo": "doing", "doing": "done", "done": "todo", "blocked": "todo"}
+NEXT_LABELS = {
+    "todo": "Start",
+    "doing": "Mark done",
+    "done": "Reopen",
+    "blocked": "Unblock",
+}
+BLOCK_FORM = (
+    '<form class="inline" method="post" action="/tasks/{id}/status">'
+    '<input type="hidden" name="status" value="blocked">'
+    '<button class="ghost" type="submit">Mark blocked</button></form>'
+)
 
 
 def template(name: str) -> Template:
@@ -93,7 +108,10 @@ def task_detail(task_id: str, session: SessionDep) -> HTMLResponse:
     task = task_or_none(session, task_id)
     if task is None:
         return not_found()
+    blocked = task.status == "blocked"
     body = template("task_detail.html").substitute(
+        card_class="card task-blocked" if blocked else "card",
+        block_form="" if blocked else BLOCK_FORM.format(id=escape(task.id)),
         id=escape(task.id),
         title=escape(task.title),
         status=escape(task.status),
