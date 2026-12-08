@@ -1,7 +1,7 @@
 # team-tasks
 
-A small service that keeps a team's tasks: a REST API to add tasks, list them, move them from to
-do to done, and delete them.
+A small task board for a team: a web page to add tasks, move them from to do to done, and delete
+them, plus a REST API.
 
 ## Run
 
@@ -12,8 +12,8 @@ python -m app.db.migrate
 uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000/docs> for the API. The database is `tasks.db` in the working
-directory. Set `DATABASE_URL` to use another one.
+Open <http://127.0.0.1:8000/> for the board, and <http://127.0.0.1:8000/docs> for the API. The
+database is `tasks.db` in the working directory. Set `DATABASE_URL` to use another one.
 
 ## Test and lint
 
@@ -21,6 +21,13 @@ directory. Set `DATABASE_URL` to use another one.
 python -m pytest -q
 ruff check .
 ```
+
+## Pages
+
+| Path | Page |
+| --- | --- |
+| `/` | The board: add a task, the list of tasks, a filter by status |
+| `/tasks/{task_id}` | One task: its notes, a button to move its status, a button to delete it |
 
 ## Endpoints
 

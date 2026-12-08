@@ -1,0 +1,13 @@
+<section class="card">
+  <p><a href="/">&larr; All tasks</a></p>
+  <h1>$title <span class="status status-$status">$status_label</span></h1>
+  <p>$notes</p>
+  <p class="muted">Created $created_at</p>
+  <form class="inline" method="post" action="/tasks/$id/status">
+    <input type="hidden" name="status" value="$next_status">
+    <button type="submit">$next_label</button>
+  </form>
+  <form class="inline" method="post" action="/tasks/$id/delete">
+    <button class="ghost" type="submit">Delete</button>
+  </form>
+</section>
