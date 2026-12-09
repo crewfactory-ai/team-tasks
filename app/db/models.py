@@ -15,4 +15,5 @@ class Task(Base):
     title: Mapped[str]
     notes: Mapped[str | None]
     status: Mapped[str]
+    priority: Mapped[str] = mapped_column(default="medium")
     created_at: Mapped[datetime]

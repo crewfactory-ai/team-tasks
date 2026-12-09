@@ -1,6 +1,6 @@
 <section class="$card_class">
   <p><a href="/">&larr; All tasks</a></p>
-  <h1>$title <span class="status status-$status">$status_label</span></h1>
+  <h1>$title <span class="status status-$status">$status_label</span> <span class="priority">$priority_label</span></h1>
   <p>$notes</p>
   <p class="muted">Created $created_at</p>
   <form class="inline" method="post" action="/tasks/$id/status">
@@ -8,6 +8,10 @@
     <button type="submit">$next_label</button>
   </form>
   $block_form
+  <form class="inline" method="post" action="/tasks/$id/priority">
+    <select name="priority">$priority_options</select>
+    <button class="ghost" type="submit">Set priority</button>
+  </form>
   <form class="inline" method="post" action="/tasks/$id/delete">
     <button class="ghost" type="submit">Delete</button>
   </form>
