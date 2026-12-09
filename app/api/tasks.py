@@ -11,6 +11,7 @@ from app.schemas import ErrorOut, TaskIn, TaskOut, TaskPage, TaskStatus, TaskUpd
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 NOT_FOUND = {404: {"model": ErrorOut}}
+DOING_LIMIT = {409: {"model": ErrorOut}}
 
 
 def to_out(task: Task) -> TaskOut:
@@ -30,7 +31,7 @@ def find(session: SessionDep, task_id: UUID) -> Task:
     return task
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses=DOING_LIMIT)
 def create_task(body: TaskIn, session: SessionDep) -> TaskOut:
     return to_out(repository.create_task(session, body))
 
@@ -51,7 +52,7 @@ def get_task(task_id: UUID, session: SessionDep) -> TaskOut:
     return to_out(find(session, task_id))
 
 
-@router.patch("/{task_id}", responses=NOT_FOUND)
+@router.patch("/{task_id}", responses=NOT_FOUND | DOING_LIMIT)
 def update_task(task_id: UUID, body: TaskUpdate, session: SessionDep) -> TaskOut:
     return to_out(repository.update_task(session, find(session, task_id), body))
 

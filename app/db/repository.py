@@ -3,14 +3,44 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db.models import Task
 from app.schemas import TaskIn, TaskStatus, TaskUpdate
 
+DOING_LIMIT = 3
+
+
+class DoingLimitReachedError(Exception):
+    """A task cannot move into Doing: Doing already holds the limit."""
+
+    def __init__(self, limit: int = DOING_LIMIT) -> None:
+        super().__init__(limit)
+        self.limit = limit
+
+
+def _lock_for_write(session: Session) -> None:
+    """Take the SQLite write lock first, so that the count and the write are one step."""
+    connection = session.connection()
+    if not connection.connection.dbapi_connection.in_transaction:
+        connection.execute(text("BEGIN IMMEDIATE"))
+
+
+def _count_doing(session: Session) -> int:
+    return session.scalar(select(func.count()).select_from(Task).where(Task.status == "doing")) or 0
+
+
+def _refuse_if_doing_is_full(session: Session) -> None:
+    if _count_doing(session) >= DOING_LIMIT:
+        session.rollback()
+        raise DoingLimitReachedError
+
 
 def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) -> Task:
+    if data.status == "doing":
+        _lock_for_write(session)
+        _refuse_if_doing_is_full(session)
     task = Task(
         id=str(uuid4()),
         title=data.title,
@@ -41,7 +71,13 @@ def list_tasks(
 
 
 def update_task(session: Session, task: Task, change: TaskUpdate) -> Task:
-    for field, value in change.model_dump(exclude_unset=True).items():
+    values = change.model_dump(exclude_unset=True)
+    if values.get("status") == "doing":
+        _lock_for_write(session)
+        session.refresh(task)
+        if task.status != "doing":
+            _refuse_if_doing_is_full(session)
+    for field, value in values.items():
         setattr(task, field, value)
     session.commit()
     return task

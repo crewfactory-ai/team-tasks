@@ -13,13 +13,13 @@ from pydantic import ValidationError
 from app.api.deps import SessionDep
 from app.db import repository
 from app.db.models import Task
-from app.schemas import TaskIn, TaskUpdate
+from app.schemas import TaskIn, TaskStatus, TaskUpdate
 
 router = APIRouter(include_in_schema=False)
 TEMPLATES = Path(__file__).parent / "templates"
 STATUS_LABELS = {
     "todo": "To do",
-    "doing": "In progress",
+    "doing": "Doing",
     "done": "Done",
     "blocked": "Blocked",
 }
@@ -71,24 +71,24 @@ def item(task: Task) -> str:
     )
 
 
-@router.get("/", response_class=HTMLResponse)
-def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
-    chosen = status if status in STATUS_LABELS else None
-    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=chosen)
-    links = [("All", "/", chosen is None)] + [
-        (label, f"/?status={key}", chosen == key) for key, label in STATUS_LABELS.items()
-    ]
-    filters = " ".join(
-        f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
-        for label, href, current in links
-    )
+def column(session: SessionDep, status: TaskStatus) -> str:
+    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=status)
     items = (
         '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
         if tasks
-        else '<p class="empty">No tasks yet.</p>'
+        else '<p class="empty">No tasks.</p>'
     )
-    body = template("task_list.html").substitute(count=total, filters=filters, items=items)
-    return page("Tasks", body)
+    return (
+        f'<section class="column column-{escape(status)}">'
+        f'<h2>{escape(STATUS_LABELS[status])} <span class="muted">({total})</span></h2>'
+        f"{items}</section>"
+    )
+
+
+@router.get("/", response_class=HTMLResponse)
+def task_list(session: SessionDep) -> HTMLResponse:
+    columns = "".join(column(session, status) for status in STATUS_LABELS)
+    return page("Tasks", template("task_list.html").substitute(columns=columns))
 
 
 @router.post("/tasks")
@@ -136,7 +136,15 @@ async def change_status(
     except ValidationError:
         body = '<section class="card"><h1>Unknown status</h1></section>'
         return page("Invalid status", body, 400)
-    repository.update_task(session, task, change)
+    try:
+        repository.update_task(session, task, change)
+    except repository.DoingLimitReachedError:
+        body = (
+            '<section class="card"><h1>Doing is full</h1>'
+            "<p>Finish or move one of the three tasks in Doing first.</p>"
+            f'<a href="/tasks/{escape(task.id)}">Back to the task</a></section>'
+        )
+        return page("Doing is full", body, 409)
     return RedirectResponse(f"/tasks/{task.id}", status_code=303)
 
 
