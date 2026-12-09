@@ -11,7 +11,7 @@ const env = {
 // Deployed once by hand: the role GitHub Actions assumes.
 new CiAccessStack(app, "TeamTasksCiAccess", {
   env,
-  githubRepo: app.node.getContext("githubRepo") as string,
+  githubSubjectPrefix: app.node.getContext("githubSubjectPrefix") as string,
 });
 
 // Deployed by the preview workflow: `cdk deploy -c pr=42 TeamTasksPreview-pr-42`.

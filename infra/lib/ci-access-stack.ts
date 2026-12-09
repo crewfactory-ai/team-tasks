@@ -3,8 +3,12 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 
 export interface CiAccessStackProps extends StackProps {
-  /** owner/name of the GitHub repository allowed to assume the role. */
-  githubRepo: string;
+  /**
+   * The start of the OIDC `sub` claim of the GitHub repository allowed to assume the role.
+   * This repository uses immutable subjects: `repo:<owner>@<owner id>/<name>@<repo id>`
+   * (`gh api repos/<owner>/<name>/actions/oidc/customization/sub`).
+   */
+  githubSubjectPrefix: string;
 }
 
 /** The role the GitHub Actions workflows assume through OIDC. */
@@ -28,9 +32,9 @@ export class CiAccessStack extends Stack {
         StringLike: {
           "token.actions.githubusercontent.com:sub": [
             // Pull request runs (deploy, delete on close)...
-            `repo:${props.githubRepo}:pull_request`,
+            `${props.githubSubjectPrefix}:pull_request`,
             // ...and the scheduled cleanup, which runs on the default branch.
-            `repo:${props.githubRepo}:ref:refs/heads/main`,
+            `${props.githubSubjectPrefix}:ref:refs/heads/main`,
           ],
         },
       }),

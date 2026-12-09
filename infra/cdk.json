@@ -3,7 +3,7 @@
   "context": {
     "account": "404198732262",
     "region": "eu-central-1",
-    "githubRepo": "barisbaranb/team-tasks"
+    "githubSubjectPrefix": "repo:barisbaranb@93895980/team-tasks@1488415489"
   },
   "watch": { "exclude": ["node_modules", "cdk.out"] }
 }
