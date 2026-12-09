@@ -4,7 +4,8 @@ import { PreviewStack, previewStackName } from "../lib/preview-stack.ts";
 
 const app = new App();
 const env = {
-  account: app.node.getContext("account") as string,
+  // The account of the credentials in use (the AWS_ACCOUNT_ID secret in CI), kept out of the repository.
+  account: process.env.CDK_DEFAULT_ACCOUNT,
   region: app.node.getContext("region") as string,
 };
 

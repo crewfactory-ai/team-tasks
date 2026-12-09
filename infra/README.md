@@ -1,7 +1,8 @@
 # infra
 
 AWS CDK (TypeScript) for the pull request previews ([ADR 0006](../docs/adr/0006-pull-request-previews.md)).
-Account `404198732262`, region `eu-central-1`.
+Region `eu-central-1`. The account is the one of your AWS credentials; in GitHub Actions its ID is
+the repository secret `AWS_ACCOUNT_ID`. Below, `<account-id>` stands for it.
 
 | Stack | Content | Deployed by |
 | --- | --- | --- |
@@ -29,13 +30,13 @@ aws iam create-policy --policy-name cdk-exec-lightsail-only --policy-document '{
     { "Effect": "Allow", "Action": "lightsail:*", "Resource": "*",
       "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } } },
     { "Effect": "Allow", "Action": "ssm:GetParameters",
-      "Resource": "arn:aws:ssm:eu-central-1:404198732262:parameter/cdk-bootstrap/hnb659fds/version" }
+      "Resource": "arn:aws:ssm:eu-central-1:<account-id>:parameter/cdk-bootstrap/hnb659fds/version" }
   ]
 }'
 
 # 2. Bootstrap CDK with it.
-npx cdk bootstrap aws://404198732262/eu-central-1 \
-  --cloudformation-execution-policies arn:aws:iam::404198732262:policy/cdk-exec-lightsail-only
+npx cdk bootstrap aws://<account-id>/eu-central-1 \
+  --cloudformation-execution-policies arn:aws:iam::<account-id>:policy/cdk-exec-lightsail-only
 
 # 3. The role stack creates IAM, which the bootstrap policy does not allow,
 #    so deploy its template with your own credentials.
