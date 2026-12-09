@@ -20,6 +20,7 @@ def to_out(task: Task) -> TaskOut:
         notes=task.notes,
         status=task.status,
         created_at=task.created_at,
+        due_date=task.due_date,
     )
 
 

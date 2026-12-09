@@ -116,6 +116,119 @@ def test_t00_ac_5_other_statuses_are_unchanged(client):
         assert create(client, status=status)["status"] == status
 
 
+def test_t01_ac_1_us_1_create_task_with_due_date_stores_and_answers_it(client):
+    task = create(client, due_date="2026-12-31")
+
+    assert task["due_date"] == "2026-12-31"
+    assert client.get(f"/v1/tasks/{task['id']}").json()["due_date"] == "2026-12-31"
+
+
+def test_t01_ac_1_us_2_us_4_create_task_without_due_date_answers_null(client):
+    task = create(client)
+
+    assert "due_date" in task
+    assert task["due_date"] is None
+
+
+def test_t01_ac_2_us_3_every_task_answer_includes_due_date(client):
+    dated = create(client, title="Dated", due_date="2026-05-01")
+    undated = create(client, title="Undated")
+
+    one = client.get(f"/v1/tasks/{dated['id']}").json()
+    page = client.get("/v1/tasks").json()
+    patched = client.patch(f"/v1/tasks/{undated['id']}", json={"status": "doing"}).json()
+
+    assert one["due_date"] == "2026-05-01"
+    assert [(t["title"], t["due_date"]) for t in page["items"]] == [
+        ("Dated", "2026-05-01"),
+        ("Undated", None),
+    ]
+    assert "due_date" in patched
+    assert patched["due_date"] is None
+
+
+def test_t01_ac_3_us_5_patch_due_date_changes_it(client):
+    task = create(client, due_date="2026-05-01")
+
+    response = client.patch(f"/v1/tasks/{task['id']}", json={"due_date": "2026-06-15"})
+
+    assert response.status_code == 200
+    assert response.json()["due_date"] == "2026-06-15"
+    assert client.get(f"/v1/tasks/{task['id']}").json()["due_date"] == "2026-06-15"
+
+
+def test_t01_ac_3_us_6_patch_due_date_null_removes_it(client):
+    task = create(client, due_date="2026-05-01")
+
+    response = client.patch(f"/v1/tasks/{task['id']}", json={"due_date": None})
+
+    assert response.status_code == 200
+    assert response.json()["due_date"] is None
+    assert client.get(f"/v1/tasks/{task['id']}").json()["due_date"] is None
+
+
+def test_t01_ac_3_us_7_patch_without_due_date_keeps_it(client):
+    task = create(client, due_date="2026-05-01")
+
+    response = client.patch(f"/v1/tasks/{task['id']}", json={"title": "Renamed"})
+
+    assert response.json()["title"] == "Renamed"
+    assert response.json()["due_date"] == "2026-05-01"
+
+
+BAD_DAYS = [
+    "2026-02-30",
+    "2026-13-01",
+    "2026-05-01T10:00:00",
+    "2026-05-01 10:00",
+    "next friday",
+    "2026-5-1",
+    "",
+    1767225600,
+]
+
+
+def test_t01_ac_4_us_8_create_with_invalid_due_date_is_refused_and_stores_nothing(client):
+    for bad in BAD_DAYS:
+        response = client.post("/v1/tasks", json={"title": "X", "due_date": bad})
+
+        assert response.status_code == 400, bad
+        assert response.json()["code"] == "invalid_request"
+
+    assert client.get("/v1/tasks").json()["total"] == 0
+
+
+def test_t01_ac_4_us_9_patch_with_invalid_due_date_is_refused_and_changes_nothing(client):
+    task = create(client, due_date="2026-05-01")
+
+    for bad in BAD_DAYS:
+        response = client.patch(
+            f"/v1/tasks/{task['id']}", json={"title": "Changed", "due_date": bad}
+        )
+
+        assert response.status_code == 400, bad
+        assert response.json()["code"] == "invalid_request"
+
+    after = client.get(f"/v1/tasks/{task['id']}").json()
+    assert after["title"] == "Write the report"
+    assert after["due_date"] == "2026-05-01"
+
+
+def test_t01_ac_6_only_the_repository_queries_the_database():
+    from pathlib import Path
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    query_words = ("session.get(", "session.scalar", "session.execute", "select(", "session.add(")
+    offenders = [
+        str(path.relative_to(app_dir))
+        for path in app_dir.rglob("*.py")
+        if path.name not in {"repository.py", "migrate.py"}
+        and any(word in path.read_text(encoding="utf-8") for word in query_words)
+    ]
+
+    assert offenders == []
+
+
 def test_delete_task_removes_it(client):
     task = create(client)
 

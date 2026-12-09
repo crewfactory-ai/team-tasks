@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -16,3 +16,4 @@ class Task(Base):
     notes: Mapped[str | None]
     status: Mapped[str]
     created_at: Mapped[datetime]
+    due_date: Mapped[date | None]

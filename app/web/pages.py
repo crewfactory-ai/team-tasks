@@ -1,12 +1,14 @@
 """The web pages (ADR 0005): string.Template, every value escaped, data only from the repository."""
 
+from datetime import date
 from html import escape
 from pathlib import Path
 from string import Template
+from typing import Annotated
 from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 
@@ -37,6 +39,23 @@ BLOCK_FORM = (
 )
 
 
+def today() -> date:
+    """The server's current day; tests override this dependency to fix today."""
+    return date.today()
+
+
+TodayDep = Annotated[date, Depends(today)]
+
+
+def is_overdue(task: Task, day: date) -> bool:
+    """A To do or In progress task is overdue the day after its due date."""
+    return (
+        task.due_date is not None
+        and task.status in ("todo", "doing")
+        and day > task.due_date
+    )
+
+
 def template(name: str) -> Template:
     return Template((TEMPLATES / name).read_text(encoding="utf-8"))
 
@@ -62,17 +81,24 @@ def task_or_none(session: SessionDep, task_id: str) -> Task | None:
         return None
 
 
-def item(task: Task) -> str:
+def item(task: Task, day: date) -> str:
+    classes = f"{task.status} overdue" if is_overdue(task, day) else task.status
+    due = (
+        f'<span class="due">Due {escape(task.due_date.isoformat())}</span>'
+        if task.due_date is not None
+        else ""
+    )
     return (
-        f'<li class="{escape(task.status)}">'
+        f'<li class="{escape(classes)}">'
         f'<a href="/tasks/{escape(task.id)}">{escape(task.title)}</a>'
+        f"{due}"
         f'<span class="status status-{escape(task.status)}">'
         f"{escape(STATUS_LABELS[task.status])}</span></li>"
     )
 
 
 @router.get("/", response_class=HTMLResponse)
-def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
+def task_list(session: SessionDep, day: TodayDep, status: str | None = None) -> HTMLResponse:
     chosen = status if status in STATUS_LABELS else None
     tasks, total = repository.list_tasks(session, offset=0, limit=100, status=chosen)
     links = [("All", "/", chosen is None)] + [
@@ -83,7 +109,7 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         for label, href, current in links
     )
     items = (
-        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
+        '<ul class="tasks">' + "".join(item(task, day) for task in tasks) + "</ul>"
         if tasks
         else '<p class="empty">No tasks yet.</p>'
     )
@@ -104,13 +130,23 @@ async def add_task(request: Request, session: SessionDep) -> Response:
 
 
 @router.get("/tasks/{task_id}", response_class=HTMLResponse)
-def task_detail(task_id: str, session: SessionDep) -> HTMLResponse:
+def task_detail(task_id: str, session: SessionDep, day: TodayDep) -> HTMLResponse:
     task = task_or_none(session, task_id)
     if task is None:
         return not_found()
     blocked = task.status == "blocked"
+    if blocked:
+        card_class = "card task-blocked"
+    elif is_overdue(task, day):
+        card_class = "card overdue"
+    else:
+        card_class = "card"
+    due = (
+        f"Due: {task.due_date.isoformat()}" if task.due_date is not None else "No due date"
+    )
     body = template("task_detail.html").substitute(
-        card_class="card task-blocked" if blocked else "card",
+        card_class=card_class,
+        due=escape(due),
         block_form="" if blocked else BLOCK_FORM.format(id=escape(task.id)),
         id=escape(task.id),
         title=escape(task.title),
