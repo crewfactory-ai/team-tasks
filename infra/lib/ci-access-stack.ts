@@ -34,7 +34,7 @@ export class CiAccessStack extends Stack {
             // Pull request runs (deploy, delete on close)...
             `${props.githubSubjectPrefix}:pull_request`,
             // ...and the scheduled cleanup, which runs on the default branch.
-            `${props.githubSubjectPrefix}:ref:refs/heads/main`,
+            `${props.githubSubjectPrefix}:ref:refs/heads/master`,
           ],
         },
       }),

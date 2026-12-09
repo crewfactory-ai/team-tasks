@@ -1,6 +1,6 @@
 name: Preview
 
-# Each pull request into main gets its own Lightsail container service with its own HTTPS URL.
+# Each pull request into master from a branch of this repository gets its own Lightsail container service with its own HTTPS URL.
 # The URL is posted on the pull request and recorded as a GitHub deployment
 # (environment "preview-pr-<n>"), so a test agent can pick it up from the
 # deployment_status event or the API. See docs/adr/0006-pull-request-previews.md.
@@ -8,7 +8,7 @@ name: Preview
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: read
@@ -32,8 +32,11 @@ env:
   COMMENT_MARKER: "<!-- team-tasks-preview -->"
 
 jobs:
+  # Pull requests from forks get no AWS credentials (and no preview); ci.yml still checks them.
   preview-deploy:
-    if: github.event.action != 'closed'
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -164,7 +167,9 @@ jobs:
           fi
 
   preview-delete:
-    if: github.event.action == 'closed'
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

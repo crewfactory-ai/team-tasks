@@ -5,16 +5,17 @@
 
 ## Context
 
-Work reaches `main` through pull requests from feature branches. Before a pull request is merged,
+Work reaches `master` through pull requests from feature branches. Before a pull request is merged,
 the team wants it running somewhere with its own URL, so that it can be tested from outside,
 by people or by a test agent.
 
 ## Decision
 
 - `.github/workflows/ci.yml` runs `ruff`, `pytest` and a CDK synth on every push and every pull
-  request into `main`.
-- `.github/workflows/preview.yml` runs on each pull request into `main`, and again on each new
-  commit. It builds the `Dockerfile` and runs it on its own Amazon Lightsail container service,
+  request into `master`.
+- `.github/workflows/preview.yml` runs on each pull request into `master`, and again on each new
+  commit, when its branch is in this repository; a pull request from a fork gets CI but no
+  preview. It builds the `Dockerfile` and runs it on its own Amazon Lightsail container service,
   `team-tasks-pr-<n>` in `eu-central-1` (power `nano`, one node), at the HTTPS URL Lightsail gives
   the service.
 - The service is an AWS CDK stack in TypeScript, `TeamTasksPreview-pr-<n>` (`infra/`). The image
@@ -28,7 +29,7 @@ by people or by a test agent.
 - GitHub Actions reaches AWS through OIDC with the role `team-tasks-github-preview`. CDK in this
   account and region is bootstrapped with an execution policy that allows only Lightsail.
 - Each preview starts with an empty SQLite database, which a new deployment resets.
-- The checks `lint`, `test` and `preview-deploy` are required before a merge into `main`.
+- The checks `lint`, `test` and `preview-deploy` are required before a merge into `master`.
 
 ## Consequences
 
