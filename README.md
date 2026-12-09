@@ -1,7 +1,12 @@
 # team-tasks
 
-A small task board for a team: a web page to add tasks, move them from to do to done, and delete
-them, plus a REST API.
+A small task board for a team. People add tasks on a web page, move each one through to do,
+doing and done, mark a stuck task as blocked, and delete what is no longer needed. A REST API
+offers the same actions to other tools.
+
+This repository is the sample codebase of a Crew Factory demo: a feature request that someone
+writes in Slack becomes a spec, a set of tickets and a reviewed pull request against this code.
+The code is small on purpose, so that each change in the demo is easy to follow.
 
 ## Run
 
@@ -22,22 +27,54 @@ python -m pytest -q
 ruff check .
 ```
 
+Both must pass before a pull request is merged.
+
 ## Pages
 
 | Path | Page |
 | --- | --- |
-| `/` | The board: add a task, the list of tasks, a filter by status |
-| `/tasks/{task_id}` | One task: its notes, a button to move its status, a button to delete it |
+| `/` | The board: add a task, the list of tasks, a filter by status. Blocked tasks are shown in red. |
+| `/tasks/{task_id}` | One task: its notes, buttons to move its status or to mark it blocked, a button to delete it |
 
 ## Endpoints
 
 | Method | Path | Answer |
 | --- | --- | --- |
 | `POST` | `/v1/tasks` | `201` with the created task |
-| `GET` | `/v1/tasks` | One page of tasks: `offset`, `limit` (default 20, at most 100) and `status` |
+| `GET` | `/v1/tasks` | One page of tasks, oldest first: `offset`, `limit` (default 20, at most 100) and `status` |
 | `GET` | `/v1/tasks/{task_id}` | The task, or `404` with the code `task_not_found` |
 | `PATCH` | `/v1/tasks/{task_id}` | The changed task: only the fields given change |
 | `DELETE` | `/v1/tasks/{task_id}` | `204` |
 | `GET` | `/healthz` | `{"status": "ok"}` |
 
-Decisions are recorded in `docs/adr/`.
+A task has a `title` (1 to 200 characters), optional `notes` (at most 2000 characters) and a
+`status`: `todo`, `doing`, `done` or `blocked`. A new task is `todo`.
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `app/main.py` | The application: middleware, error handlers, routers |
+| `app/api/` | The route handlers and the error responses |
+| `app/web/` | The web pages and their HTML templates |
+| `app/schemas.py` | The request and response models |
+| `app/db/` | The models, the repository and the migration runner |
+| `app/middleware.py` | Request logging |
+| `migrations/` | The schema, one numbered SQL file for each change |
+| `docs/adr/` | The decision records |
+| `tests/` | The tests of the API, the pages and the migrations |
+
+## Conventions
+
+- Every error body has a `code` and a `message`. A request that fails validation answers `400`
+  with the code `invalid_request`.
+- A schema change is a new numbered file in `migrations/`. An applied file is never edited.
+- Only `app/db/repository.py` queries the database.
+- Pages are rendered on the server with `string.Template`. Every value is escaped, and there is
+  no JavaScript.
+- Each change comes with tests. A new dependency needs a reason in its pull request.
+- A decision that others must follow gets a short record in `docs/adr/`.
+
+## License
+
+MIT. See `LICENSE`.
