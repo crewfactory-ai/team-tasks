@@ -26,8 +26,10 @@ by people or by a test agent.
   `deployment_status` event or from the deployments API.
 - Closing the pull request deletes the stack. `.github/workflows/preview-cleanup.yml` deletes,
   once a day, previews of closed pull requests and previews not deployed for 7 days.
-- GitHub Actions reaches AWS through OIDC with the role `team-tasks-github-preview`. CDK in this
-  account and region is bootstrapped with an execution policy that allows only Lightsail.
+- GitHub Actions reaches AWS through OIDC with the role `team-tasks-github-preview`. The AWS
+  account ID is the repository secret `AWS_ACCOUNT_ID`, not written in this public repository.
+  CDK in this account and region is bootstrapped with an execution policy that allows only
+  Lightsail.
 - Each preview starts with an empty SQLite database, which a new deployment resets.
 - The checks `lint`, `test` and `preview-deploy` are required before a merge into `master`.
 

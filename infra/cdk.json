@@ -1,7 +1,6 @@
 {
   "app": "npx tsx bin/app.ts",
   "context": {
-    "account": "404198732262",
     "region": "eu-central-1",
     "githubSubjectPrefix": "repo:crewfactory-ai@346223752/team-tasks@1489999759"
   },
