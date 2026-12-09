@@ -21,11 +21,16 @@ npx cdk synth -c pr=1
 Done on 2026-12-09; repeat only in a new account or region. Needs admin credentials.
 
 ```sh
-# 1. A CloudFormation execution policy that allows only Lightsail.
+# 1. A CloudFormation execution policy that allows only Lightsail
+#    (and reading the bootstrap version, which every CDK template checks).
 aws iam create-policy --policy-name cdk-exec-lightsail-only --policy-document '{
   "Version": "2012-10-17",
-  "Statement": [{ "Effect": "Allow", "Action": "lightsail:*", "Resource": "*",
-    "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } } }]
+  "Statement": [
+    { "Effect": "Allow", "Action": "lightsail:*", "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } } },
+    { "Effect": "Allow", "Action": "ssm:GetParameters",
+      "Resource": "arn:aws:ssm:eu-central-1:404198732262:parameter/cdk-bootstrap/hnb659fds/version" }
+  ]
 }'
 
 # 2. Bootstrap CDK with it.
