@@ -2,6 +2,7 @@
   <p><a href="/">&larr; All tasks</a></p>
   <h1>$title <span class="status status-$status">$status_label</span></h1>
   <p>$notes</p>
+  $due_line
   <p class="muted">Created $created_at</p>
   <form class="inline" method="post" action="/tasks/$id/status">
     <input type="hidden" name="status" value="$next_status">

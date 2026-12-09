@@ -16,6 +16,7 @@ def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) 
         title=data.title,
         notes=data.notes,
         status=data.status,
+        due_date=data.due_date,
         created_at=now or datetime.now(UTC),
     )
     session.add(task)

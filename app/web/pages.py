@@ -1,5 +1,6 @@
 """The web pages (ADR 0005): string.Template, every value escaped, data only from the repository."""
 
+from datetime import date
 from html import escape
 from pathlib import Path
 from string import Template
@@ -62,9 +63,21 @@ def task_or_none(session: SessionDep, task_id: str) -> Task | None:
         return None
 
 
-def item(task: Task) -> str:
+def is_overdue(due_date: date | None, status: str, today: date) -> bool:
+    return due_date is not None and status != "done" and due_date < today
+
+
+def due_line(task: Task, today: date) -> str:
+    if task.due_date is None:
+        return '<p class="muted">No due date.</p>'
+    css = "due overdue" if is_overdue(task.due_date, task.status, today) else "due"
+    return f'<p class="{css}">Due {escape(task.due_date.isoformat())}</p>'
+
+
+def item(task: Task, today: date) -> str:
+    overdue = " overdue" if is_overdue(task.due_date, task.status, today) else ""
     return (
-        f'<li class="{escape(task.status)}">'
+        f'<li class="{escape(task.status)}{overdue}">'
         f'<a href="/tasks/{escape(task.id)}">{escape(task.title)}</a>'
         f'<span class="status status-{escape(task.status)}">'
         f"{escape(STATUS_LABELS[task.status])}</span></li>"
@@ -82,8 +95,9 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
         for label, href, current in links
     )
+    today = date.today()
     items = (
-        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
+        '<ul class="tasks">' + "".join(item(task, today) for task in tasks) + "</ul>"
         if tasks
         else '<p class="empty">No tasks yet.</p>'
     )
@@ -117,6 +131,7 @@ def task_detail(task_id: str, session: SessionDep) -> HTMLResponse:
         status=escape(task.status),
         status_label=escape(STATUS_LABELS[task.status]),
         notes=escape(task.notes or "No notes."),
+        due_line=due_line(task, date.today()),
         created_at=escape(task.created_at.strftime("%Y-%m-%d %H:%M")),
         next_status=escape(NEXT_STATUS[task.status]),
         next_label=escape(NEXT_LABELS[task.status]),

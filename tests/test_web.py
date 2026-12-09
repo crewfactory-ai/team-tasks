@@ -1,4 +1,7 @@
+from datetime import date, timedelta
 from uuid import uuid4
+
+from app.web.pages import is_overdue
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 
@@ -168,6 +171,132 @@ def test_t01_ac_6_blocked_values_are_escaped_and_no_javascript(client):
     for html in (board, page):
         assert "<script" not in html
         assert "&lt;script&gt;" in html
+
+
+def day(offset):
+    return (date.today() + timedelta(days=offset)).isoformat()
+
+
+def make_task(client, title, due=None, status=None):
+    body = {"title": title}
+    if due is not None:
+        body["due_date"] = due
+    created = client.post("/v1/tasks", json=body)
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+    if status:
+        assert client.patch(f"/v1/tasks/{task_id}", json={"status": status}).status_code == 200
+    return task_id
+
+
+def shown(html):
+    return html.split("</style>")[1]
+
+
+def test_t02_is_overdue_rule_directly():
+    today = date(2026, 5, 10)
+    yesterday, tomorrow = date(2026, 5, 9), date(2026, 5, 11)
+
+    assert is_overdue(yesterday, "todo", today) is True
+    assert is_overdue(yesterday, "doing", today) is True
+    assert is_overdue(yesterday, "blocked", today) is True
+    assert is_overdue(yesterday, "done", today) is False
+    assert is_overdue(today, "todo", today) is False
+    assert is_overdue(tomorrow, "todo", today) is False
+    assert is_overdue(None, "todo", today) is False
+
+
+def test_t02_ac_1_us_6_board_shows_overdue_task_in_orange(client):
+    make_task(client, "Late", day(-1))
+
+    page = shown(client.get("/").text)
+
+    assert '<li class="todo overdue">' in page
+
+
+def test_t02_ac_2_us_8_done_task_is_never_orange(client):
+    task_id = make_task(client, "Finished", day(-1), status="done")
+
+    board = shown(client.get("/").text)
+    detail = shown(client.get(f"/tasks/{task_id}").text)
+
+    assert "overdue" not in board
+    assert "overdue" not in detail
+
+
+def test_t02_ac_2_blocked_task_with_past_date_is_orange(client):
+    task_id = make_task(client, "Stuck late", day(-1), status="blocked")
+
+    board = shown(client.get("/").text)
+    detail = shown(client.get(f"/tasks/{task_id}").text)
+
+    assert '<li class="blocked overdue">' in board
+    assert 'class="due overdue"' in detail
+
+
+def test_t02_ac_3_task_without_date_or_with_future_date_is_not_orange(client):
+    make_task(client, "Open ended")
+    future_id = make_task(client, "Later", day(1))
+    today_id = make_task(client, "Today", day(0))
+
+    board = shown(client.get("/").text)
+
+    assert "overdue" not in board
+    assert "overdue" not in shown(client.get(f"/tasks/{future_id}").text)
+    assert "overdue" not in shown(client.get(f"/tasks/{today_id}").text)
+
+
+def test_t02_ac_4_us_7_task_page_shows_due_date(client):
+    task_id = make_task(client, "Dated", "2031-04-05")
+
+    page = client.get(f"/tasks/{task_id}").text
+
+    assert "Due 2031-04-05" in page
+    assert "No due date." not in page
+
+
+def test_t02_ac_4_task_page_says_no_due_date_when_none(client):
+    task_id = make_task(client, "Undated")
+
+    page = client.get(f"/tasks/{task_id}").text
+
+    assert "No due date." in page
+
+
+def test_t02_ac_5_us_7_task_page_marks_due_date_orange_only_when_overdue(client):
+    late_id = make_task(client, "Late", day(-1))
+    soon_id = make_task(client, "Soon", day(1))
+
+    late = shown(client.get(f"/tasks/{late_id}").text)
+    soon = shown(client.get(f"/tasks/{soon_id}").text)
+
+    assert f'<p class="due overdue">Due {day(-1)}</p>' in late
+    assert f'<p class="due">Due {day(1)}</p>' in soon
+
+
+def test_t02_ac_6_us_12_status_filter_and_counts_work_as_before(client):
+    make_task(client, "Late open", day(-1))
+    make_task(client, "Late done", day(-2), status="done")
+    make_task(client, "Plain")
+
+    board = client.get("/").text
+    done = client.get("/", params={"status": "done"}).text
+
+    assert "Tasks <span class=\"muted\">(3)</span>" in board
+    assert "Tasks <span class=\"muted\">(1)</span>" in done
+    assert "Late done" in done
+    assert "Late open" not in done
+    assert "Plain" not in done
+    assert "overdue" not in shown(done)
+
+
+def test_t02_ac_1_overdue_board_values_are_escaped(client):
+    make_task(client, "<b>late</b>", day(-1))
+
+    page = client.get("/").text
+
+    assert "<b>late</b>" not in page
+    assert "&lt;b&gt;late&lt;/b&gt;" in page
 
 
 def test_delete_button_removes_the_task(client):
