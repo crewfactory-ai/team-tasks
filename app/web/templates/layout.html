@@ -31,6 +31,11 @@
   li.done a { text-decoration: line-through; color: var(--muted); }
   .filters a { margin-right: 10px; color: var(--accent); }
   .filters a.current { font-weight: 600; color: var(--ink); }
+  ul.counts { list-style: none; margin: 0 0 16px; padding: 0; display: flex; gap: 12px; }
+  ul.counts li { flex: 1; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; text-align: center; }
+  ul.counts .count-label { display: block; font-size: 13px; color: var(--muted); }
+  ul.counts .count-number { font-size: 24px; }
+  ul.counts li.count-blocked .count-number { color: #c92a2a; }
   .empty, .muted { color: var(--muted); }
 </style>
 </head>

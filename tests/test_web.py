@@ -1,3 +1,4 @@
+import re
 from uuid import uuid4
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
@@ -168,6 +169,111 @@ def test_t01_ac_6_blocked_values_are_escaped_and_no_javascript(client):
     for html in (board, page):
         assert "<script" not in html
         assert "&lt;script&gt;" in html
+
+
+STRIP = re.compile(
+    r'<li class="count count-(\w+)"><span class="count-label">([^<]*)</span>'
+    r' <strong class="count-number">([^<]*)</strong></li>'
+)
+
+
+def strip(html):
+    return [(key, label, number) for key, label, number in STRIP.findall(html)]
+
+
+def counts(client):
+    return {key: number for key, _, number in strip(client.get("/").text)}
+
+
+def move(client, task_id, status):
+    client.post(f"/tasks/{task_id}/status", content=f"status={status}", headers=FORM)
+
+
+def test_t02_ac_1_board_shows_four_labels_with_counts(client):
+    add(client, "One")
+    add(client, "Two")
+    add(client, "Three")
+    ids = [item["id"] for item in client.get("/v1/tasks").json()["items"]]
+    move(client, ids[0], "doing")
+    move(client, ids[1], "done")
+
+    found = strip(client.get("/").text)
+
+    assert [(label, number) for _, label, number in found] == [
+        ("To do", "1"),
+        ("In progress", "1"),
+        ("Done", "1"),
+        ("Blocked", "0"),
+    ]
+
+
+def test_t02_ac_1_empty_board_shows_four_zeros(client):
+    found = strip(client.get("/").text)
+
+    assert [(label, number) for _, label, number in found] == [
+        ("To do", "0"),
+        ("In progress", "0"),
+        ("Done", "0"),
+        ("Blocked", "0"),
+    ]
+
+
+def test_t02_ac_1_strip_sits_above_the_task_list(client):
+    add(client, "One")
+
+    page = client.get("/").text
+
+    assert page.index('class="counts"') < page.index('class="tasks"')
+
+
+def test_t02_ac_2_filtering_does_not_change_the_counts(client):
+    add(client, "One")
+    add(client, "Two")
+    add(client, "Three")
+    ids = [item["id"] for item in client.get("/v1/tasks").json()["items"]]
+    move(client, ids[0], "done")
+    block(client, ids[1])
+    whole = strip(client.get("/").text)
+
+    for status in ("todo", "doing", "done", "blocked", "unknown"):
+        assert strip(client.get("/", params={"status": status}).text) == whole
+    assert [number for _, _, number in whole] == ["1", "0", "1", "1"]
+
+
+def test_t02_ac_3_counts_update_after_add_move_block_unblock_delete(client):
+    assert counts(client) == {"todo": "0", "doing": "0", "done": "0", "blocked": "0"}
+
+    add(client, "Task")
+    task_id = first_task_id(client)
+    assert counts(client) == {"todo": "1", "doing": "0", "done": "0", "blocked": "0"}
+
+    move(client, task_id, "doing")
+    assert counts(client) == {"todo": "0", "doing": "1", "done": "0", "blocked": "0"}
+
+    move(client, task_id, "blocked")
+    assert counts(client) == {"todo": "0", "doing": "0", "done": "0", "blocked": "1"}
+
+    move(client, task_id, "todo")
+    assert counts(client) == {"todo": "1", "doing": "0", "done": "0", "blocked": "0"}
+
+    client.post(f"/tasks/{task_id}/delete")
+    assert counts(client) == {"todo": "0", "doing": "0", "done": "0", "blocked": "0"}
+
+
+def test_t02_ac_4_strip_is_not_on_the_task_pages_and_no_script_tag(client):
+    add(client, "%3Cscript%3Ex%3C%2Fscript%3E")
+    task_id = first_task_id(client)
+
+    board = client.get("/").text
+    page = client.get(f"/tasks/{task_id}").text
+    missing = client.get(f"/tasks/{uuid4()}").text
+
+    assert strip(board)
+    for html in (page, missing):
+        assert strip(html) == []
+        assert 'class="counts"' not in html.split("</style>")[1]
+    for html in (board, page, missing):
+        assert "<script" not in html.lower()
 
 
 def test_delete_button_removes_the_task(client):

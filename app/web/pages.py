@@ -71,6 +71,17 @@ def item(task: Task) -> str:
     )
 
 
+def count_strip(session: SessionDep) -> str:
+    counts = repository.count_by_status(session)
+    cells = "".join(
+        f'<li class="count count-{escape(key)}">'
+        f'<span class="count-label">{escape(label)}</span> '
+        f'<strong class="count-number">{escape(str(counts[key]))}</strong></li>'
+        for key, label in STATUS_LABELS.items()
+    )
+    return f'<ul class="counts">{cells}</ul>'
+
+
 @router.get("/", response_class=HTMLResponse)
 def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
     chosen = status if status in STATUS_LABELS else None
@@ -87,7 +98,9 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         if tasks
         else '<p class="empty">No tasks yet.</p>'
     )
-    body = template("task_list.html").substitute(count=total, filters=filters, items=items)
+    body = template("task_list.html").substitute(
+        strip=count_strip(session), count=total, filters=filters, items=items
+    )
     return page("Tasks", body)
 
 

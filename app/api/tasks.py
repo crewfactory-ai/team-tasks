@@ -7,7 +7,15 @@ from app.api.deps import SessionDep
 from app.api.errors import TaskNotFoundError
 from app.db import repository
 from app.db.models import Task
-from app.schemas import ErrorOut, TaskIn, TaskOut, TaskPage, TaskStatus, TaskUpdate
+from app.schemas import (
+    ErrorOut,
+    TaskCounts,
+    TaskIn,
+    TaskOut,
+    TaskPage,
+    TaskStatus,
+    TaskUpdate,
+)
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 NOT_FOUND = {404: {"model": ErrorOut}}
@@ -44,6 +52,11 @@ def list_tasks(
 ) -> TaskPage:
     tasks, total = repository.list_tasks(session, offset=offset, limit=limit, status=status)
     return TaskPage(items=[to_out(task) for task in tasks], offset=offset, limit=limit, total=total)
+
+
+@router.get("/counts", response_model=TaskCounts)
+def count_tasks(session: SessionDep) -> TaskCounts:
+    return TaskCounts(**repository.count_by_status(session))
 
 
 @router.get("/{task_id}", responses=NOT_FOUND)

@@ -36,6 +36,13 @@ class TaskPage(BaseModel):
     total: int
 
 
+class TaskCounts(BaseModel):
+    todo: int
+    doing: int
+    done: int
+    blocked: int
+
+
 class ErrorOut(BaseModel):
     code: str
     message: str

@@ -40,6 +40,12 @@ def list_tasks(
     return list(page), total
 
 
+def count_by_status(session: Session) -> dict[str, int]:
+    rows = session.execute(select(Task.status, func.count()).group_by(Task.status))
+    found = {status: number for status, number in rows}
+    return {status: found.get(status, 0) for status in ("todo", "doing", "done", "blocked")}
+
+
 def update_task(session: Session, task: Task, change: TaskUpdate) -> Task:
     for field, value in change.model_dump(exclude_unset=True).items():
         setattr(task, field, value)
