@@ -1,0 +1,61 @@
+name: Preview cleanup
+
+# Safety net for preview-delete in preview.yml: once a day, delete previews whose pull request
+# is closed, and previews not deployed for 7 days.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: read
+
+concurrency:
+  group: preview-cleanup
+
+env:
+  AWS_REGION: eu-central-1
+  AWS_ROLE_ARN: arn:aws:iam::404198732262:role/team-tasks-github-preview
+  GH_TOKEN: ${{ github.token }}
+  MAX_AGE_DAYS: 7
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Delete stale previews
+        run: |
+          cutoff=$(date -u -d "-$MAX_AGE_DAYS days" +%s)
+          stacks=$(aws cloudformation list-stacks \
+            --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE ROLLBACK_COMPLETE \
+              UPDATE_ROLLBACK_COMPLETE CREATE_FAILED DELETE_FAILED \
+            --query "StackSummaries[?starts_with(StackName, 'TeamTasksPreview-pr-')].StackName" \
+            --output text)
+          for stack in $stacks; do
+            pr=${stack#TeamTasksPreview-pr-}
+            state=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json state --jq .state 2>/dev/null || echo UNKNOWN)
+            # Age: the last deployment, or the stack if nothing was ever deployed.
+            last=$(aws lightsail get-container-services --service-name "team-tasks-pr-$pr" \
+              --query 'containerServices[0].currentDeployment.createdAt' --output text 2>/dev/null || echo None)
+            if [ "$last" = "None" ] || [ -z "$last" ]; then
+              last=$(aws cloudformation describe-stacks --stack-name "$stack" \
+                --query 'Stacks[0].CreationTime' --output text)
+            fi
+            if [ "$(date -u -d "$last" +%s)" -ge "$cutoff" ]; then recent=yes; else recent=no; fi
+            # An unknown state (a GitHub API error) keeps the preview until it is too old.
+            if [ "$state" != "CLOSED" ] && [ "$state" != "MERGED" ] && [ "$recent" = "yes" ]; then
+              echo "keep   $stack (#$pr $state, last deployed $last)"
+              continue
+            fi
+            echo "delete $stack (#$pr $state, last deployed $last)"
+            aws cloudformation delete-stack --stack-name "$stack"
+          done

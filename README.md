@@ -29,6 +29,22 @@ ruff check .
 
 Both must pass before a pull request is merged.
 
+## CI and previews
+
+Each push runs `ruff`, `pytest` and a CDK synth (`.github/workflows/ci.yml`). Each pull request into
+`master` from a branch of this repository is built from the `Dockerfile` and deployed to its own
+Amazon Lightsail container service; the URL is posted on the pull request and recorded as the
+GitHub deployment `preview-pr-<n>`. Closing the pull request removes it. Pull requests from forks
+get CI but no preview. See [ADR 0006](docs/adr/0006-pull-request-previews.md) and
+[`infra/`](infra/README.md).
+
+To run the image locally:
+
+```sh
+docker build -t team-tasks .
+docker run --rm -p 8000:8000 team-tasks
+```
+
 ## Pages
 
 | Path | Page |
@@ -63,6 +79,8 @@ A task has a `title` (1 to 200 characters), optional `notes` (at most 2000 chara
 | `migrations/` | The schema, one numbered SQL file for each change |
 | `docs/adr/` | The decision records |
 | `tests/` | The tests of the API, the pages and the migrations |
+| `infra/` | AWS CDK for the pull request previews |
+| `.github/workflows/` | CI, previews and their daily cleanup |
 
 ## Conventions
 

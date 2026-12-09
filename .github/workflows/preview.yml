@@ -1,0 +1,196 @@
+name: Preview
+
+# Each pull request into main gets its own Lightsail container service with its own HTTPS URL.
+# The URL is posted on the pull request and recorded as a GitHub deployment
+# (environment "preview-pr-<n>"), so a test agent can pick it up from the
+# deployment_status event or the API. See docs/adr/0006-pull-request-previews.md.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+  deployments: write
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: eu-central-1
+  AWS_ROLE_ARN: arn:aws:iam::404198732262:role/team-tasks-github-preview
+  PR: ${{ github.event.pull_request.number }}
+  SERVICE: team-tasks-pr-${{ github.event.pull_request.number }}
+  STACK: TeamTasksPreview-pr-${{ github.event.pull_request.number }}
+  ENVIRONMENT: preview-pr-${{ github.event.pull_request.number }}
+  SHA: ${{ github.event.pull_request.head.sha }}
+  GH_TOKEN: ${{ github.token }}
+  COMMENT_MARKER: "<!-- team-tasks-preview -->"
+
+jobs:
+  preview-deploy:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      - name: Create the container service
+        working-directory: infra
+        env:
+          CDK_DISABLE_CLI_TELEMETRY: "1"
+        run: |
+          npm ci
+          npx cdk deploy "$STACK" -c pr="$PR" --require-approval never --no-version-reporting
+
+      - name: Start a GitHub deployment
+        id: gh-deployment
+        run: |
+          # required_contexts is empty: the deployment is recorded while the checks are still running.
+          id=$(jq -n --arg ref "$SHA" --arg env "$ENVIRONMENT" --arg pr "$PR" \
+            '{ref: $ref, environment: $env, auto_merge: false, required_contexts: [],
+              transient_environment: true, production_environment: false,
+              description: ("Pull request #" + $pr + " preview")}' \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress > /dev/null
+
+      - name: Build the image
+        run: docker build --tag "team-tasks:$SHA" .
+
+      - name: Push the image to the service's registry
+        id: push
+        run: |
+          curl -fsSL https://s3.us-west-2.amazonaws.com/lightsailctl/latest/linux-amd64/lightsailctl \
+            -o /usr/local/bin/lightsailctl
+          chmod +x /usr/local/bin/lightsailctl
+          out=$(aws lightsail push-container-image --service-name "$SERVICE" --label app --image "team-tasks:$SHA")
+          echo "$out"
+          image=$(grep -oE '":[^"]+"' <<< "$out" | tail -n 1 | tr -d '"')
+          test -n "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy
+        id: deploy
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: |
+          jq -n --arg image "$IMAGE" --arg sha "$SHA" '{
+            containers: {
+              app: {
+                image: $image,
+                ports: { "8000": "HTTP" },
+                environment: { GIT_SHA: $sha }
+              }
+            },
+            publicEndpoint: {
+              containerName: "app",
+              containerPort: 8000,
+              healthCheck: { path: "/healthz", successCodes: "200", intervalSeconds: 10,
+                             timeoutSeconds: 5, healthyThreshold: 2, unhealthyThreshold: 3 }
+            }
+          }' > deployment.json
+          version=$(aws lightsail create-container-service-deployment \
+            --cli-input-json "$(jq --arg s "$SERVICE" '. + {serviceName: $s}' deployment.json)" \
+            --query 'containerService.nextDeployment.version' --output text)
+          echo "Deployment version $version"
+
+          # Wait until Lightsail has finished with this deployment (up to ~20 minutes).
+          for _ in $(seq 1 120); do
+            read -r state current next url < <(aws lightsail get-container-services --service-name "$SERVICE" \
+              --query 'containerServices[0].[state, currentDeployment.version, nextDeployment.version, url]' \
+              --output text)
+            echo "state=$state current=$current next=$next"
+            if [ "$next" = "None" ] && { [ "$state" = "RUNNING" ] || [ "$state" = "READY" ]; }; then
+              break
+            fi
+            sleep 10
+          done
+          if [ "$current" != "$version" ]; then
+            echo "::error::Deployment $version did not become active. Recent container logs:"
+            aws lightsail get-container-log --service-name "$SERVICE" --container-name app \
+              --query 'logEvents[-50:].message' --output text || true
+            exit 1
+          fi
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Check /healthz
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: curl -fsS --retry 10 --retry-delay 5 --retry-all-errors "$URL/healthz"
+
+      - name: Report the URL
+        if: always() && steps.gh-deployment.outputs.id != ''
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          DEPLOYMENT_ID: ${{ steps.gh-deployment.outputs.id }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$OUTCOME" = "success" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+              -f state=success -f environment_url="$URL" -f log_url="$run_url" > /dev/null
+            body="$COMMENT_MARKER
+          **Preview:** $URL
+
+          Commit \`${SHA:0:7}\`, deployed by [this run]($run_url). It is removed when the pull request is closed."
+          else
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+              -f state=failure -f log_url="$run_url" > /dev/null
+            body="$COMMENT_MARKER
+          **Preview:** deploying commit \`${SHA:0:7}\` failed. See [the run]($run_url)."
+          fi
+          comment=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq "[.[] | select(.body | startswith(\"$COMMENT_MARKER\"))][0].id // empty")
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+
+  preview-delete:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Delete the preview stack
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK" > /dev/null 2>&1; then
+            aws cloudformation delete-stack --stack-name "$STACK"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+          else
+            echo "No preview stack for #$PR."
+          fi
+
+      - name: Mark the GitHub deployments inactive
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$ENVIRONMENT" --jq '.[].id'); do
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive > /dev/null
+          done
+          comment=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq "[.[] | select(.body | startswith(\"$COMMENT_MARKER\"))][0].id // empty")
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" \
+              -f body="$COMMENT_MARKER
+          **Preview:** removed, the pull request is closed." > /dev/null
+          fi

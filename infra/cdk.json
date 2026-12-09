@@ -1,0 +1,9 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "account": "404198732262",
+    "region": "eu-central-1",
+    "githubRepo": "barisbaranb/team-tasks"
+  },
+  "watch": { "exclude": ["node_modules", "cdk.out"] }
+}
