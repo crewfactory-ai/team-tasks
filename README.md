@@ -20,6 +20,11 @@ uvicorn app.main:app --reload
 Open <http://127.0.0.1:8000/> for the board, and <http://127.0.0.1:8000/docs> for the API. The
 database is `tasks.db` in the working directory. Set `DATABASE_URL` to use another one.
 
+`/docs` is Swagger UI, served by the app itself from `app/static/swagger-ui/` with no CDN, so its
+"Try it out" works in a browser that reaches only the app's host
+([ADR 0007](docs/adr/0007-the-api-docs-are-served-by-the-app.md)). The schema is at
+`/openapi.json`.
+
 ## Test and lint
 
 ```sh
@@ -73,6 +78,7 @@ A task has a `title` (1 to 200 characters), optional `notes` (at most 2000 chara
 | `app/main.py` | The application: middleware, error handlers, routers |
 | `app/api/` | The route handlers and the error responses |
 | `app/web/` | The web pages and their HTML templates |
+| `app/static/swagger-ui/` | Swagger UI for `/docs` (swagger-ui-dist 5.36.0, Apache-2.0, with its `LICENSE` and `NOTICE`) |
 | `app/schemas.py` | The request and response models |
 | `app/db/` | The models, the repository and the migration runner |
 | `app/middleware.py` | Request logging |
@@ -89,7 +95,7 @@ A task has a `title` (1 to 200 characters), optional `notes` (at most 2000 chara
 - A schema change is a new numbered file in `migrations/`. An applied file is never edited.
 - Only `app/db/repository.py` queries the database.
 - Pages are rendered on the server with `string.Template`. Every value is escaped, and there is
-  no JavaScript.
+  no JavaScript. The API docs at `/docs` are the one exception: they are Swagger UI.
 - Each change comes with tests. A new dependency needs a reason in its pull request.
 - A decision that others must follow gets a short record in `docs/adr/`.
 
