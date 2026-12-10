@@ -67,8 +67,34 @@ def item(task: Task) -> str:
         f'<li class="{escape(task.status)}">'
         f'<a href="/tasks/{escape(task.id)}">{escape(task.title)}</a>'
         f'<span class="status status-{escape(task.status)}">'
-        f"{escape(STATUS_LABELS[task.status])}</span></li>"
+        f"{escape(STATUS_LABELS[task.status])}</span>"
+        f'<form class="inline" method="post" action="/tasks/{escape(task.id)}/status">'
+        f'<input type="hidden" name="status" value="{escape(NEXT_STATUS[task.status])}">'
+        f'<button type="submit">{escape(NEXT_LABELS[task.status])}</button></form></li>'
     )
+
+
+def column(key: str, tasks: list[Task]) -> str:
+    cards = (
+        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
+        if tasks
+        else '<p class="empty">No tasks yet.</p>'
+    )
+    return (
+        f'<section class="column column-{escape(key)}">'
+        f'<h2>{escape(STATUS_LABELS[key])} <span class="muted">({len(tasks)})</span></h2>'
+        f"{cards}</section>"
+    )
+
+
+def limit_reached() -> HTMLResponse:
+    body = (
+        '<section class="card"><h1>In progress is full</h1>'
+        f"<p>In progress is full: at most {repository.DOING_LIMIT} tasks. "
+        "Finish or block one first.</p>"
+        '<p><a href="/">Back to the board</a></p></section>'
+    )
+    return page("In progress is full", body, 409)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -82,10 +108,11 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
         for label, href, current in links
     )
+    shown = [chosen] if chosen else list(STATUS_LABELS)
     items = (
-        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
-        if tasks
-        else '<p class="empty">No tasks yet.</p>'
+        '<div class="board">'
+        + "".join(column(key, [task for task in tasks if task.status == key]) for key in shown)
+        + "</div>"
     )
     body = template("task_list.html").substitute(count=total, filters=filters, items=items)
     return page("Tasks", body)
@@ -125,9 +152,7 @@ def task_detail(task_id: str, session: SessionDep) -> HTMLResponse:
 
 
 @router.post("/tasks/{task_id}/status")
-async def change_status(
-    task_id: str, request: Request, session: SessionDep
-) -> Response:
+async def change_status(task_id: str, request: Request, session: SessionDep) -> Response:
     task = task_or_none(session, task_id)
     if task is None:
         return not_found()
@@ -136,7 +161,10 @@ async def change_status(
     except ValidationError:
         body = '<section class="card"><h1>Unknown status</h1></section>'
         return page("Invalid status", body, 400)
-    repository.update_task(session, task, change)
+    try:
+        repository.update_task(session, task, change)
+    except repository.DoingLimitReachedError:
+        return limit_reached()
     return RedirectResponse(f"/tasks/{task.id}", status_code=303)
 
 
