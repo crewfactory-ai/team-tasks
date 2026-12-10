@@ -50,6 +50,17 @@ def not_found() -> HTMLResponse:
     return page("Not found", '<section class="card"><h1>No such task</h1></section>', 404)
 
 
+def doing_limit_page(task: Task) -> HTMLResponse:
+    body = (
+        '<section class="card"><h1>Doing is full</h1>'
+        f"<p>The limit of {repository.DOING_LIMIT} tasks in Doing is reached. "
+        f"{escape(task.title)} stays in {escape(STATUS_LABELS[task.status])}. "
+        "Finish or move a task out of Doing first.</p>"
+        '<p><a href="/">Back to the board</a></p></section>'
+    )
+    return page("Doing limit reached", body, 409)
+
+
 async def form(request: Request) -> dict[str, str]:
     fields = parse_qs((await request.body()).decode("utf-8"), keep_blank_values=True)
     return {name: values[0] for name, values in fields.items()}
@@ -71,10 +82,27 @@ def item(task: Task) -> str:
     )
 
 
+def column(session: SessionDep, key: str) -> tuple[str, int]:
+    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=key)
+    cards = (
+        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
+        if tasks
+        else '<p class="empty">No tasks yet.</p>'
+    )
+    html = (
+        f'<div class="column column-{escape(key)}">'
+        f'<h2>{escape(STATUS_LABELS[key])} <span class="muted">({total})</span></h2>'
+        f"{cards}</div>"
+    )
+    return html, total
+
+
 @router.get("/", response_class=HTMLResponse)
 def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
     chosen = status if status in STATUS_LABELS else None
-    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=chosen)
+    shown = [chosen] if chosen else list(STATUS_LABELS)
+    columns = [column(session, key) for key in shown]
+    total = sum(count for _, count in columns)
     links = [("All", "/", chosen is None)] + [
         (label, f"/?status={key}", chosen == key) for key, label in STATUS_LABELS.items()
     ]
@@ -82,11 +110,7 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
         for label, href, current in links
     )
-    items = (
-        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
-        if tasks
-        else '<p class="empty">No tasks yet.</p>'
-    )
+    items = '<div class="board">' + "".join(html for html, _ in columns) + "</div>"
     body = template("task_list.html").substitute(count=total, filters=filters, items=items)
     return page("Tasks", body)
 
@@ -136,7 +160,10 @@ async def change_status(
     except ValidationError:
         body = '<section class="card"><h1>Unknown status</h1></section>'
         return page("Invalid status", body, 400)
-    repository.update_task(session, task, change)
+    try:
+        repository.update_task(session, task, change)
+    except repository.DoingLimitReachedError:
+        return doing_limit_page(task)
     return RedirectResponse(f"/tasks/{task.id}", status_code=303)
 
 

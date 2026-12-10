@@ -9,8 +9,25 @@ from sqlalchemy.orm import Session
 from app.db.models import Task
 from app.schemas import TaskIn, TaskStatus, TaskUpdate
 
+DOING_LIMIT = 3
+
+
+class DoingLimitReachedError(Exception):
+    """Raised when a move into Doing would put more than DOING_LIMIT tasks there."""
+
+    def __init__(self) -> None:
+        super().__init__(f"At most {DOING_LIMIT} tasks may be in Doing.")
+
+
+def check_doing_limit(session: Session) -> None:
+    count = select(func.count()).select_from(Task).where(Task.status == "doing")
+    if (session.scalar(count) or 0) >= DOING_LIMIT:
+        raise DoingLimitReachedError
+
 
 def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) -> Task:
+    if data.status == "doing":
+        check_doing_limit(session)
     task = Task(
         id=str(uuid4()),
         title=data.title,
@@ -41,6 +58,8 @@ def list_tasks(
 
 
 def update_task(session: Session, task: Task, change: TaskUpdate) -> Task:
+    if change.status == "doing" and task.status != "doing":
+        check_doing_limit(session)
     for field, value in change.model_dump(exclude_unset=True).items():
         setattr(task, field, value)
     session.commit()
