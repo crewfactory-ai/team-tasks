@@ -1,5 +1,6 @@
 """The only module that queries the database (ADR 0002)."""
 
+import threading
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -8,6 +9,21 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Task
 from app.schemas import TaskIn, TaskStatus, TaskUpdate
+
+DOING_LIMIT = 3
+# One app process on SQLite (ADR 0002): one lock makes the count and the write one step.
+DOING_LOCK = threading.Lock()
+
+
+class DoingLimitReachedError(Exception):
+    """Three tasks are in doing and a task tried to enter it (ADR 0004)."""
+
+    def __init__(self) -> None:
+        super().__init__(f"At most {DOING_LIMIT} tasks may be in Doing.")
+
+
+def count_doing(session: Session) -> int:
+    return session.scalar(select(func.count()).select_from(Task).where(Task.status == "doing")) or 0
 
 
 def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) -> Task:
@@ -18,8 +34,11 @@ def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) 
         status=data.status,
         created_at=now or datetime.now(UTC),
     )
-    session.add(task)
-    session.commit()
+    with DOING_LOCK:
+        if task.status == "doing" and count_doing(session) >= DOING_LIMIT:
+            raise DoingLimitReachedError
+        session.add(task)
+        session.commit()
     return task
 
 
@@ -41,9 +60,14 @@ def list_tasks(
 
 
 def update_task(session: Session, task: Task, change: TaskUpdate) -> Task:
-    for field, value in change.model_dump(exclude_unset=True).items():
-        setattr(task, field, value)
-    session.commit()
+    fields = change.model_dump(exclude_unset=True)
+    with DOING_LOCK:
+        enters_doing = fields.get("status") == "doing" and task.status != "doing"
+        if enters_doing and count_doing(session) >= DOING_LIMIT:
+            raise DoingLimitReachedError
+        for field, value in fields.items():
+            setattr(task, field, value)
+        session.commit()
     return task
 
 

@@ -50,6 +50,16 @@ def not_found() -> HTMLResponse:
     return page("Not found", '<section class="card"><h1>No such task</h1></section>', 404)
 
 
+def doing_limit_refused() -> HTMLResponse:
+    body = (
+        '<section class="card"><h1>Doing is full</h1>'
+        "<p>The limit of three tasks in Doing is reached. "
+        "A task must leave Doing first.</p>"
+        '<a href="/">Back to the board</a></section>'
+    )
+    return page("Doing is full", body, 409)
+
+
 async def form(request: Request) -> dict[str, str]:
     fields = parse_qs((await request.body()).decode("utf-8"), keep_blank_values=True)
     return {name: values[0] for name, values in fields.items()}
@@ -67,14 +77,42 @@ def item(task: Task) -> str:
         f'<li class="{escape(task.status)}">'
         f'<a href="/tasks/{escape(task.id)}">{escape(task.title)}</a>'
         f'<span class="status status-{escape(task.status)}">'
-        f"{escape(STATUS_LABELS[task.status])}</span></li>"
+        f"{escape(STATUS_LABELS[task.status])}</span>"
+        f'<form class="inline" method="post" action="/tasks/{escape(task.id)}/status">'
+        f'<input type="hidden" name="status" value="{escape(NEXT_STATUS[task.status])}">'
+        f'<button type="submit">{escape(NEXT_LABELS[task.status])}</button></form>'
+        f"{'' if task.status == 'blocked' else BLOCK_FORM.format(id=escape(task.id))}</li>"
     )
+
+
+def column(key: str, tasks: list[Task]) -> str:
+    items = (
+        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
+        if tasks
+        else '<p class="empty">No tasks yet.</p>'
+    )
+    return (
+        f'<section class="column column-{escape(key)}" data-status="{escape(key)}">'
+        f'<h2>{escape(STATUS_LABELS[key])} <span class="count">{len(tasks)}</span></h2>'
+        f"{items}</section>"
+    )
+
+
+def all_tasks(session: SessionDep, status: str | None) -> tuple[list[Task], int]:
+    tasks: list[Task] = []
+    while True:
+        batch, total = repository.list_tasks(
+            session, offset=len(tasks), limit=100, status=status
+        )
+        tasks += batch
+        if not batch or len(tasks) >= total:
+            return tasks, total
 
 
 @router.get("/", response_class=HTMLResponse)
 def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
     chosen = status if status in STATUS_LABELS else None
-    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=chosen)
+    tasks, total = all_tasks(session, chosen)
     links = [("All", "/", chosen is None)] + [
         (label, f"/?status={key}", chosen == key) for key, label in STATUS_LABELS.items()
     ]
@@ -82,12 +120,10 @@ def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
         f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
         for label, href, current in links
     )
-    items = (
-        '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
-        if tasks
-        else '<p class="empty">No tasks yet.</p>'
+    columns = "\n".join(
+        column(key, [task for task in tasks if task.status == key]) for key in STATUS_LABELS
     )
-    body = template("task_list.html").substitute(count=total, filters=filters, items=items)
+    body = template("task_list.html").substitute(count=total, filters=filters, columns=columns)
     return page("Tasks", body)
 
 
@@ -136,7 +172,10 @@ async def change_status(
     except ValidationError:
         body = '<section class="card"><h1>Unknown status</h1></section>'
         return page("Invalid status", body, 400)
-    repository.update_task(session, task, change)
+    try:
+        repository.update_task(session, task, change)
+    except repository.DoingLimitReachedError:
+        return doing_limit_refused()
     return RedirectResponse(f"/tasks/{task.id}", status_code=303)
 
 
