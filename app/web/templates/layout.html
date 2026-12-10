@@ -31,6 +31,9 @@
   li.done a { text-decoration: line-through; color: var(--muted); }
   .filters a { margin-right: 10px; color: var(--accent); }
   .filters a.current { font-weight: 600; color: var(--ink); }
+  .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+  .column h2 { font-size: 16px; margin: 0 0 8px; }
+  .column-blocked h2 { color: #c92a2a; }
   .empty, .muted { color: var(--muted); }
 </style>
 </head>
