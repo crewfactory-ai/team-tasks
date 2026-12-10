@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.api.deps import SessionDep
 from app.db import repository
 from app.db.models import Task
+from app.db.repository import DoingLimitError
 from app.schemas import TaskIn, TaskUpdate
 
 router = APIRouter(include_in_schema=False)
@@ -30,6 +31,7 @@ NEXT_LABELS = {
     "done": "Reopen",
     "blocked": "Unblock",
 }
+DOING_FULL_MESSAGE = "Doing holds three tasks. Move one out of Doing first."
 BLOCK_FORM = (
     '<form class="inline" method="post" action="/tasks/{id}/status">'
     '<input type="hidden" name="status" value="blocked">'
@@ -48,6 +50,15 @@ def page(title: str, body: str, status_code: int = 200) -> HTMLResponse:
 
 def not_found() -> HTMLResponse:
     return page("Not found", '<section class="card"><h1>No such task</h1></section>', 404)
+
+
+def doing_full(task_id: str) -> HTMLResponse:
+    body = (
+        '<section class="card">'
+        f"<h1>{escape(DOING_FULL_MESSAGE)}</h1>"
+        f'<a href="/tasks/{escape(task_id)}">Back to the task</a></section>'
+    )
+    return page("Doing is full", body, 409)
 
 
 async def form(request: Request) -> dict[str, str]:
@@ -71,23 +82,24 @@ def item(task: Task) -> str:
     )
 
 
-@router.get("/", response_class=HTMLResponse)
-def task_list(session: SessionDep, status: str | None = None) -> HTMLResponse:
-    chosen = status if status in STATUS_LABELS else None
-    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=chosen)
-    links = [("All", "/", chosen is None)] + [
-        (label, f"/?status={key}", chosen == key) for key, label in STATUS_LABELS.items()
-    ]
-    filters = " ".join(
-        f'<a href="{escape(href)}" class="{"current" if current else ""}">{escape(label)}</a>'
-        for label, href, current in links
-    )
+def column(session: SessionDep, key: str, label: str) -> str:
+    tasks, total = repository.list_tasks(session, offset=0, limit=100, status=key)
     items = (
         '<ul class="tasks">' + "".join(item(task) for task in tasks) + "</ul>"
         if tasks
-        else '<p class="empty">No tasks yet.</p>'
+        else '<p class="empty">No tasks in this column.</p>'
     )
-    body = template("task_list.html").substitute(count=total, filters=filters, items=items)
+    return (
+        f'<section class="column" id="column-{escape(key)}">'
+        f'<h2>{escape(label)} <span class="muted">({total})</span></h2>'
+        f"{items}</section>"
+    )
+
+
+@router.get("/", response_class=HTMLResponse)
+def task_list(session: SessionDep) -> HTMLResponse:
+    columns = "".join(column(session, key, label) for key, label in STATUS_LABELS.items())
+    body = template("task_list.html").substitute(columns=columns)
     return page("Tasks", body)
 
 
@@ -136,7 +148,10 @@ async def change_status(
     except ValidationError:
         body = '<section class="card"><h1>Unknown status</h1></section>'
         return page("Invalid status", body, 400)
-    repository.update_task(session, task, change)
+    try:
+        repository.update_task(session, task, change)
+    except DoingLimitError:
+        return doing_full(task.id)
     return RedirectResponse(f"/tasks/{task.id}", status_code=303)
 
 

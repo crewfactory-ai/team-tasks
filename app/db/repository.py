@@ -3,14 +3,40 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db.models import Task
 from app.schemas import TaskIn, TaskStatus, TaskUpdate
 
+DOING_LIMIT = 3
+
+
+class DoingLimitError(Exception):
+    """A move into Doing was refused because Doing already holds DOING_LIMIT tasks."""
+
+
+def _lock_for_write(session: Session) -> None:
+    """Take the write lock now, so that a count and the write after it cannot interleave."""
+    if session.get_bind().dialect.name != "sqlite":
+        return
+    raw = session.connection().connection.driver_connection
+    if raw is not None and not raw.in_transaction:
+        session.execute(text("BEGIN IMMEDIATE"))
+
+
+def _check_doing_room(session: Session) -> None:
+    """Raise DoingLimitError when Doing is full. Call it holding the write lock."""
+    count = session.scalar(select(func.count()).select_from(Task).where(Task.status == "doing"))
+    if (count or 0) >= DOING_LIMIT:
+        session.rollback()
+        raise DoingLimitError
+
 
 def create_task(session: Session, data: TaskIn, *, now: datetime | None = None) -> Task:
+    if data.status == "doing":
+        _lock_for_write(session)
+        _check_doing_room(session)
     task = Task(
         id=str(uuid4()),
         title=data.title,
@@ -41,6 +67,11 @@ def list_tasks(
 
 
 def update_task(session: Session, task: Task, change: TaskUpdate) -> Task:
+    if change.status == "doing":
+        _lock_for_write(session)
+        session.refresh(task)
+        if task.status != "doing":
+            _check_doing_room(session)
     for field, value in change.model_dump(exclude_unset=True).items():
         setattr(task, field, value)
     session.commit()

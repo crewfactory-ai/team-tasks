@@ -5,6 +5,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.db.repository import DoingLimitError
+
 
 class TaskNotFoundError(Exception):
     def __init__(self, task_id: str) -> None:
@@ -14,6 +16,7 @@ class TaskNotFoundError(Exception):
 
 def install(app: FastAPI) -> None:
     app.add_exception_handler(TaskNotFoundError, task_not_found)
+    app.add_exception_handler(DoingLimitError, doing_limit_reached)
     app.add_exception_handler(RequestValidationError, invalid_request)
 
 
@@ -21,6 +24,16 @@ async def task_not_found(request: Request, exc: TaskNotFoundError) -> JSONRespon
     return JSONResponse(
         status_code=404,
         content={"code": "task_not_found", "message": f"No task has the id {exc.task_id}."},
+    )
+
+
+async def doing_limit_reached(request: Request, exc: DoingLimitError) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={
+            "code": "doing_limit_reached",
+            "message": "Doing holds three tasks. Move one out of Doing first.",
+        },
     )
 
 
