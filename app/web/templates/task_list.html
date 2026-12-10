@@ -3,11 +3,13 @@
   <form method="post" action="/tasks">
     <p><input type="text" name="title" placeholder="What needs doing?" maxlength="200" required></p>
     <p><textarea name="notes" placeholder="Notes (optional)" maxlength="2000"></textarea></p>
+    <p><label>Priority <select name="priority">$priority_options</select></label></p>
     <button type="submit">Add task</button>
   </form>
 </section>
 <section class="card">
   <h1>Tasks <span class="muted">($count)</span></h1>
   <p class="filters">$filters</p>
+  <p class="filters">Priority: $priority_filters</p>
   $items
 </section>
